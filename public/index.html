@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>El Yazısı Tanıma — Rakam, Harf, Kelime</title>
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.0/dist/ort.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        padding: 20px;
+      }
+      .container {
+        background: rgba(255, 255, 255, 0.07);
+        backdrop-filter: blur(12px);
+        border-radius: 20px;
+        padding: 36px;
+        max-width: 960px;
+        width: 100%;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      h1 {
+        text-align: center;
+        font-size: 2rem;
+        margin-bottom: 6px;
+        background: linear-gradient(90deg, #00d2ff, #928dab);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .subtitle {
+        text-align: center;
+        color: #aaa;
+        margin-bottom: 22px;
+        font-size: 0.92rem;
+      }
+
+      /* Mod Sekmeleri */
+      .mode-tabs {
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        margin-bottom: 24px;
+        flex-wrap: wrap;
+      }
+      .mode-tab {
+        padding: 9px 22px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: rgba(255, 255, 255, 0.06);
+        color: #aaa;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+      .mode-tab:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ddd;
+      }
+      .mode-tab.active {
+        background: linear-gradient(135deg, #00d2ff, #3a7bd5);
+        color: #fff;
+        border-color: transparent;
+        box-shadow: 0 3px 12px rgba(0, 210, 255, 0.3);
+      }
+
+      /* Ana alan */
+      .main-area {
+        display: flex;
+        gap: 28px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .canvas-section {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      canvas {
+        background: #fff;
+        border-radius: 12px;
+        cursor: crosshair;
+        box-shadow: 0 0 20px rgba(0, 210, 255, 0.15);
+        touch-action: none;
+      }
+      .controls-row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      button {
+        padding: 10px 22px;
+        border: none;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          transform 0.15s,
+          box-shadow 0.15s;
+      }
+      button:active {
+        transform: scale(0.95);
+      }
+      .btn-predict {
+        background: linear-gradient(135deg, #00d2ff, #3a7bd5);
+        color: #fff;
+        box-shadow: 0 4px 14px rgba(0, 210, 255, 0.35);
+      }
+      .btn-predict:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .btn-clear {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ccc;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+
+      .brush-control {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: #aaa;
+        font-size: 0.82rem;
+      }
+      .brush-control input[type="range"] {
+        width: 90px;
+        accent-color: #00d2ff;
+      }
+
+      /* Sonuç Paneli */
+      .result-section {
+        flex: 1;
+        min-width: 280px;
+        max-height: 500px;
+        overflow-y: auto;
+      }
+      .prediction-display {
+        text-align: center;
+        padding: 18px;
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 14px;
+        margin-bottom: 16px;
+      }
+      .prediction-big {
+        font-size: 4.5rem;
+        font-weight: 800;
+        line-height: 1;
+        background: linear-gradient(135deg, #00d2ff, #f0f);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        word-break: break-all;
+      }
+      .prediction-text-result {
+        font-size: 2rem;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: 2px;
+        background: linear-gradient(135deg, #00d2ff, #f0f);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        word-break: break-all;
+        margin-bottom: 4px;
+      }
+      .confidence-text {
+        font-size: 1rem;
+        color: #aaa;
+        margin-top: 4px;
+      }
+
+      /* Olasılık çubukları */
+      .prob-bars {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .prob-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .prob-label {
+        width: 22px;
+        text-align: right;
+        font-weight: 700;
+        font-size: 0.85rem;
+        color: #bbb;
+      }
+      .prob-track {
+        flex: 1;
+        height: 14px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 7px;
+        overflow: hidden;
+      }
+      .prob-fill {
+        height: 100%;
+        border-radius: 7px;
+        transition: width 0.4s ease;
+        background: linear-gradient(90deg, #00d2ff, #3a7bd5);
+      }
+      .prob-value {
+        width: 52px;
+        text-align: right;
+        font-size: 0.82rem;
+        color: #999;
+      }
+      .prob-row.top .prob-label {
+        color: #00d2ff;
+      }
+      .prob-row.top .prob-fill {
+        background: linear-gradient(90deg, #00d2ff, #f0f);
+      }
+      .prob-row.top .prob-value {
+        color: #fff;
+        font-weight: 700;
+      }
+
+      /* Karakter kartları */
+      .char-cards {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .char-card {
+        background: rgba(255, 255, 255, 0.06);
+        border-radius: 10px;
+        padding: 10px 14px;
+        text-align: center;
+        min-width: 56px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .char-card-letter {
+        font-size: 1.6rem;
+        font-weight: 700;
+        color: #00d2ff;
+      }
+      .char-card-conf {
+        font-size: 0.72rem;
+        color: #888;
+        margin-top: 2px;
+      }
+
+      .placeholder {
+        text-align: center;
+        color: #666;
+        padding: 50px 16px;
+        font-size: 0.95rem;
+      }
+
+      /* Yükleme barı */
+      .loading-bar-container {
+        margin: 20px auto;
+        max-width: 400px;
+        text-align: center;
+      }
+      .loading-bar-track {
+        height: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 4px;
+        overflow: hidden;
+        margin-top: 8px;
+      }
+      .loading-bar-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #00d2ff, #3a7bd5);
+        border-radius: 4px;
+        transition: width 0.3s;
+      }
+      .loading-text {
+        color: #aaa;
+        font-size: 0.85rem;
+        margin-top: 6px;
+      }
+
+      @media (max-width: 640px) {
+        .container {
+          padding: 18px;
+        }
+        .prediction-big {
+          font-size: 3rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>El Yazısı Tanıma</h1>
+      <p class="subtitle" id="subtitleText">
+        Bir rakam, harf, kelime veya cümle çizin — yapay zeka tanısın.
+      </p>
+
+      <!-- Yükleme durumu -->
+      <div id="loadingSection" class="loading-bar-container">
+        <div class="loading-text" id="loadingText">Modeller yükleniyor...</div>
+        <div class="loading-bar-track">
+          <div class="loading-bar-fill" id="loadingBar"></div>
+        </div>
+      </div>
+
+      <!-- Mod Seçimi -->
+      <div class="mode-tabs" id="modeTabs" style="display: none">
+        <div
+          class="mode-tab active"
+          data-mode="digit"
+          onclick="setMode('digit')"
+        >
+          Rakam (0-9)
+        </div>
+        <div class="mode-tab" data-mode="letter" onclick="setMode('letter')">
+          Harf
+        </div>
+        <div class="mode-tab" data-mode="text" onclick="setMode('text')">
+          Kelime / Cümle
+        </div>
+      </div>
+
+      <div class="main-area" id="mainArea" style="display: none">
+        <div class="canvas-section">
+          <canvas id="canvas" width="280" height="280"></canvas>
+          <div class="controls-row">
+            <div class="brush-control">
+              <span>Fırça:</span>
+              <input type="range" id="brushSize" min="6" max="28" value="14" />
+              <span id="brushVal">14px</span>
+            </div>
+            <button
+              class="btn-predict"
+              id="btnPredict"
+              onclick="doPrediction()"
+            >
+              Tahmin Et
+            </button>
+            <button class="btn-clear" onclick="clearCanvas()">Temizle</button>
+          </div>
+        </div>
+        <div class="result-section" id="resultSection">
+          <div class="placeholder">
+            Henüz bir tahmin yapılmadı.<br />Çizip "Tahmin Et"e basın.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /* ═══════════════════════════════════════════════════════════════
+   ONNX Runtime Web — Tamamen Client-Side Inference
+   ═══════════════════════════════════════════════════════════════ */
+
+      const EMNIST_LABELS =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabdefghnqrt".split("");
+      const DIGIT_MEAN = 0.1307,
+        DIGIT_STD = 0.3081;
+      const LETTER_MEAN = 0.1751,
+        LETTER_STD = 0.3332;
+
+      let digitSession = null;
+      let letterSession = null;
+      let currentMode = "digit";
+      let drawing = false;
+      let brushSize = 14;
+
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+
+      const CANVAS_SIZES = {
+        digit: [280, 280],
+        letter: [280, 280],
+        text: [700, 200],
+      };
+      const SUBTITLES = {
+        digit: 'Beyaz alana bir rakam (0-9) çizin ve "Tahmin Et"e basın.',
+        letter: 'Beyaz alana tek bir harf çizin ve "Tahmin Et"e basın.',
+        text: 'Harfleri aralarında boşluk bırakarak yazın, ardından "Tahmin Et"e basın.',
+      };
+
+      /* ─── Model Yükleme ─── */
+      async function loadModels() {
+        const bar = document.getElementById("loadingBar");
+        const txt = document.getElementById("loadingText");
+
+        try {
+          txt.textContent = "MNIST modeli yükleniyor...";
+          bar.style.width = "20%";
+          digitSession = await ort.InferenceSession.create(
+            "./models/mnist.onnx",
+          );
+          bar.style.width = "50%";
+
+          txt.textContent = "EMNIST modeli yükleniyor...";
+          letterSession = await ort.InferenceSession.create(
+            "./models/emnist.onnx",
+          );
+          bar.style.width = "100%";
+
+          txt.textContent = "Modeller hazır!";
+          setTimeout(() => {
+            document.getElementById("loadingSection").style.display = "none";
+            document.getElementById("modeTabs").style.display = "flex";
+            document.getElementById("mainArea").style.display = "flex";
+          }, 500);
+        } catch (e) {
+          txt.textContent = "Model yüklenirken hata: " + e.message;
+          bar.style.background = "#f66";
+          console.error(e);
+        }
+      }
+      loadModels();
+
+      /* ─── Canvas ─── */
+      function resetCanvas() {
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.lineWidth = brushSize;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = "#000";
+      }
+      resetCanvas();
+
+      function setMode(mode) {
+        currentMode = mode;
+        document
+          .querySelectorAll(".mode-tab")
+          .forEach((t) =>
+            t.classList.toggle("active", t.dataset.mode === mode),
+          );
+        document.getElementById("subtitleText").textContent = SUBTITLES[mode];
+        const [w, h] = CANVAS_SIZES[mode];
+        canvas.width = w;
+        canvas.height = h;
+        resetCanvas();
+        clearResult();
+      }
+
+      document.getElementById("brushSize").addEventListener("input", (e) => {
+        brushSize = parseInt(e.target.value);
+        ctx.lineWidth = brushSize;
+        document.getElementById("brushVal").textContent = brushSize + "px";
+      });
+
+      canvas.addEventListener("mousedown", (e) => {
+        drawing = true;
+        ctx.beginPath();
+        ctx.moveTo(e.offsetX, e.offsetY);
+      });
+      canvas.addEventListener("mousemove", (e) => {
+        if (!drawing) return;
+        ctx.lineTo(e.offsetX, e.offsetY);
+        ctx.stroke();
+      });
+      canvas.addEventListener("mouseup", () => (drawing = false));
+      canvas.addEventListener("mouseleave", () => (drawing = false));
+      canvas.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        drawing = true;
+        const r = canvas.getBoundingClientRect();
+        const t = e.touches[0];
+        ctx.beginPath();
+        ctx.moveTo(t.clientX - r.left, t.clientY - r.top);
+      });
+      canvas.addEventListener("touchmove", (e) => {
+        e.preventDefault();
+        if (!drawing) return;
+        const r = canvas.getBoundingClientRect();
+        const t = e.touches[0];
+        ctx.lineTo(t.clientX - r.left, t.clientY - r.top);
+        ctx.stroke();
+      });
+      canvas.addEventListener("touchend", () => (drawing = false));
+
+      function clearCanvas() {
+        resetCanvas();
+        clearResult();
+      }
+      function clearResult() {
+        document.getElementById("resultSection").innerHTML =
+          '<div class="placeholder">Henüz bir tahmin yapılmadı.<br>Çizip "Tahmin Et"e basın.</div>';
+      }
+
+      /* ─── Görüntü İşleme ─── */
+      function getGrayscaleArray(sourceCanvas) {
+        // Canvas → grayscale numpy-benzeri dizi
+        const w = sourceCanvas.width,
+          h = sourceCanvas.height;
+        const tempCtx = sourceCanvas.getContext("2d");
+        const imageData = tempCtx.getImageData(0, 0, w, h);
+        const data = imageData.data;
+        const gray = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          // RGB -> gray, sonra ters çevir (beyaz zemin→siyah zemin)
+          const r = data[i * 4],
+            g = data[i * 4 + 1],
+            b = data[i * 4 + 2];
+          gray[i] = 255 - (0.299 * r + 0.587 * g + 0.114 * b);
+        }
+        return { data: gray, width: w, height: h };
+      }
+
+      function resizeTo28x28(gray, srcX, srcY, srcW, srcH) {
+        // Basit bilinear-benzeri resize: kaynak bölgeden 28×28 çıkar
+        const out = new Float32Array(28 * 28);
+        for (let y = 0; y < 28; y++) {
+          for (let x = 0; x < 28; x++) {
+            const sx = Math.floor(srcX + (x / 28) * srcW);
+            const sy = Math.floor(srcY + (y / 28) * srcH);
+            const clampX = Math.min(Math.max(sx, 0), gray.width - 1);
+            const clampY = Math.min(Math.max(sy, 0), gray.height - 1);
+            out[y * 28 + x] = gray.data[clampY * gray.width + clampX];
+          }
+        }
+        return out;
+      }
+
+      function normalize28x28(pixels, mean, std) {
+        const tensor = new Float32Array(28 * 28);
+        for (let i = 0; i < 28 * 28; i++) {
+          tensor[i] = (pixels[i] / 255.0 - mean) / std;
+        }
+        return tensor;
+      }
+
+      function cropToContent(gray, threshold = 40) {
+        // İçeriğin etrafındaki boşluğu bul
+        let top = gray.height,
+          bottom = 0,
+          left = gray.width,
+          right = 0;
+        for (let y = 0; y < gray.height; y++) {
+          for (let x = 0; x < gray.width; x++) {
+            if (gray.data[y * gray.width + x] > threshold) {
+              if (y < top) top = y;
+              if (y > bottom) bottom = y;
+              if (x < left) left = x;
+              if (x > right) right = x;
+            }
+          }
+        }
+        if (top > bottom) return null;
+
+        const w = right - left + 1;
+        const h = bottom - top + 1;
+
+        // Kare padding
+        const size = Math.max(w, h);
+        const pad = Math.floor(size * 0.3);
+        const totalSize = size + 2 * pad;
+        const offsetX = Math.floor((totalSize - w) / 2);
+        const offsetY = Math.floor((totalSize - h) / 2);
+
+        const squared = new Float32Array(totalSize * totalSize);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            squared[(offsetY + y) * totalSize + (offsetX + x)] =
+              gray.data[(top + y) * gray.width + (left + x)];
+          }
+        }
+
+        return { data: squared, width: totalSize, height: totalSize };
+      }
+
+      function softmax(arr) {
+        const max = Math.max(...arr);
+        const exps = arr.map((v) => Math.exp(v - max));
+        const sum = exps.reduce((a, b) => a + b, 0);
+        return exps.map((v) => v / sum);
+      }
+
+      /* ─── ONNX Inference ─── */
+      async function runInference(session, tensor28x28) {
+        const inputTensor = new ort.Tensor(
+          "float32",
+          tensor28x28,
+          [1, 1, 28, 28],
+        );
+        const results = await session.run({ input: inputTensor });
+        const output = Array.from(results.output.data);
+        return softmax(output);
+      }
+
+      /* ─── Karakter Segmentasyonu ─── */
+      function segmentCharacters(gray) {
+        const threshold = 40;
+        const minCharWidth = 5;
+        const gapThreshold = 3;
+
+        // Satır sınırları
+        let rowTop = gray.height,
+          rowBot = 0;
+        for (let y = 0; y < gray.height; y++) {
+          for (let x = 0; x < gray.width; x++) {
+            if (gray.data[y * gray.width + x] > threshold) {
+              if (y < rowTop) rowTop = y;
+              if (y > rowBot) rowBot = y;
+              break;
+            }
+          }
+        }
+        if (rowTop > rowBot) return [];
+
+        rowTop = Math.max(0, rowTop - 2);
+        rowBot = Math.min(gray.height, rowBot + 3);
+
+        // Sütun projeksiyonu
+        const colProj = new Float32Array(gray.width);
+        for (let x = 0; x < gray.width; x++) {
+          for (let y = rowTop; y < rowBot; y++) {
+            if (gray.data[y * gray.width + x] > threshold) colProj[x]++;
+          }
+        }
+
+        // Segment bul
+        let segments = [];
+        let inChar = false,
+          start = 0;
+        for (let x = 0; x < gray.width; x++) {
+          if (colProj[x] > 0 && !inChar) {
+            inChar = true;
+            start = x;
+          } else if (colProj[x] === 0 && inChar) {
+            inChar = false;
+            if (x - start >= minCharWidth) segments.push([start, x]);
+          }
+        }
+        if (inChar && gray.width - start >= minCharWidth)
+          segments.push([start, gray.width]);
+
+        // Yakınları birleştir
+        let merged = [];
+        for (const seg of segments) {
+          if (
+            merged.length > 0 &&
+            seg[0] - merged[merged.length - 1][1] < gapThreshold
+          ) {
+            merged[merged.length - 1][1] = seg[1];
+          } else {
+            merged.push([...seg]);
+          }
+        }
+
+        // Her karakter için kare görüntü
+        const chars = [];
+        for (const [left, right] of merged) {
+          const w = right - left;
+          const h = rowBot - rowTop;
+          const size = Math.max(w, h);
+          const pad = Math.floor(size * 0.3);
+          const totalSize = size + 2 * pad;
+          const offsetX = Math.floor((totalSize - w) / 2);
+          const offsetY = Math.floor((totalSize - h) / 2);
+
+          const sq = new Float32Array(totalSize * totalSize);
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              sq[(offsetY + y) * totalSize + (offsetX + x)] =
+                gray.data[(rowTop + y) * gray.width + (left + x)];
+            }
+          }
+
+          chars.push({
+            img: { data: sq, width: totalSize, height: totalSize },
+            left,
+            right,
+            top: rowTop,
+            bottom: rowBot,
+          });
+        }
+
+        return chars;
+      }
+
+      /* ─── Tahmin ─── */
+      async function doPrediction() {
+        const btn = document.getElementById("btnPredict");
+        btn.disabled = true;
+        const resultEl = document.getElementById("resultSection");
+        resultEl.innerHTML =
+          '<div class="placeholder">Tahmin ediliyor...</div>';
+
+        try {
+          const gray = getGrayscaleArray(canvas);
+
+          if (currentMode === "digit") {
+            const cropped = cropToContent(gray);
+            if (!cropped) {
+              resultEl.innerHTML =
+                '<div class="placeholder">Bir şey çizin!</div>';
+              return;
+            }
+            const pixels = resizeTo28x28(
+              cropped,
+              0,
+              0,
+              cropped.width,
+              cropped.height,
+            );
+            const tensor = normalize28x28(pixels, DIGIT_MEAN, DIGIT_STD);
+            const probs = await runInference(digitSession, tensor);
+            showDigitResult(probs);
+          } else if (currentMode === "letter") {
+            const cropped = cropToContent(gray);
+            if (!cropped) {
+              resultEl.innerHTML =
+                '<div class="placeholder">Bir şey çizin!</div>';
+              return;
+            }
+            const pixels = resizeTo28x28(
+              cropped,
+              0,
+              0,
+              cropped.width,
+              cropped.height,
+            );
+            const tensor = normalize28x28(pixels, LETTER_MEAN, LETTER_STD);
+            const probs = await runInference(letterSession, tensor);
+            showLetterResult(probs);
+          } else {
+            const chars = segmentCharacters(gray);
+            if (chars.length === 0) {
+              resultEl.innerHTML =
+                '<div class="placeholder" style="color:#f66">Karakter bulunamadı.</div>';
+              return;
+            }
+            await showTextResult(chars);
+          }
+        } catch (e) {
+          resultEl.innerHTML = `<div class="placeholder" style="color:#f66">Hata: ${e.message}</div>`;
+          console.error(e);
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      /* ─── Rakam Sonucu ─── */
+      function showDigitResult(probs) {
+        const topIdx = probs.indexOf(Math.max(...probs));
+        const conf = (probs[topIdx] * 100).toFixed(2);
+        let html = `<div class="prediction-display"><div class="prediction-big">${topIdx}</div><div class="confidence-text">Güven: %${conf}</div></div><div class="prob-bars">`;
+        for (let i = 0; i < 10; i++) {
+          const p = (probs[i] * 100).toFixed(2);
+          const isTop = i === topIdx;
+          html += `<div class="prob-row ${isTop ? "top" : ""}"><span class="prob-label">${i}</span><div class="prob-track"><div class="prob-fill" style="width:${p}%"></div></div><span class="prob-value">%${p}</span></div>`;
+        }
+        html += "</div>";
+        document.getElementById("resultSection").innerHTML = html;
+      }
+
+      /* ─── Harf Sonucu ─── */
+      function showLetterResult(probs) {
+        const topIdx = probs.indexOf(Math.max(...probs));
+        const conf = (probs[topIdx] * 100).toFixed(2);
+
+        // En yüksek 10
+        const indexed = probs.map((p, i) => ({ i, p }));
+        indexed.sort((a, b) => b.p - a.p);
+        const top10 = indexed.slice(0, 10);
+
+        let html = `<div class="prediction-display"><div class="prediction-big">${EMNIST_LABELS[topIdx]}</div><div class="confidence-text">Güven: %${conf}</div></div><div class="prob-bars">`;
+        for (const { i, p } of top10) {
+          const pct = (p * 100).toFixed(2);
+          const isTop = i === topIdx;
+          html += `<div class="prob-row ${isTop ? "top" : ""}"><span class="prob-label">${EMNIST_LABELS[i]}</span><div class="prob-track"><div class="prob-fill" style="width:${pct}%"></div></div><span class="prob-value">%${pct}</span></div>`;
+        }
+        html += "</div>";
+        document.getElementById("resultSection").innerHTML = html;
+      }
+
+      /* ─── Kelime/Cümle Sonucu ─── */
+      async function showTextResult(chars) {
+        let text = "";
+        const charResults = [];
+        const avgWidth =
+          chars.reduce((s, c) => s + (c.right - c.left), 0) / chars.length;
+
+        for (let i = 0; i < chars.length; i++) {
+          if (i > 0) {
+            const gap = chars[i].left - chars[i - 1].right;
+            if (gap > avgWidth * 0.8) text += " ";
+          }
+
+          const img = chars[i].img;
+          const pixels = resizeTo28x28(img, 0, 0, img.width, img.height);
+          const tensor = normalize28x28(pixels, LETTER_MEAN, LETTER_STD);
+          const probs = await runInference(letterSession, tensor);
+          const topIdx = probs.indexOf(Math.max(...probs));
+          const ch = EMNIST_LABELS[topIdx];
+          const conf = (probs[topIdx] * 100).toFixed(2);
+          text += ch;
+          charResults.push({ char: ch, confidence: conf });
+        }
+
+        let html = `<div class="prediction-display"><div class="prediction-text-result">${text}</div><div class="confidence-text">${chars.length} karakter algılandı</div></div><div class="char-cards">`;
+        for (const cr of charResults) {
+          html += `<div class="char-card"><div class="char-card-letter">${cr.char}</div><div class="char-card-conf">%${cr.confidence}</div></div>`;
+        }
+        html += "</div>";
+        document.getElementById("resultSection").innerHTML = html;
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+# Veri setleri
+data/
+
+# Model ağırlıkları (büyük dosyalar)
+*.pth
+
+# ONNX modelleri (deploy sırasında üretilir)
+public/models/*.onnx
+
+# Firebase
+.firebase/
+firebase-debug.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+venv/
+
+# IDE
+.vscode/
+.idea/
